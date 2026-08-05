@@ -1,12 +1,16 @@
 package floatingjacob.showoff.client.mixin;
 
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -16,98 +20,116 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ChatScreen.class)
 public abstract class ChatScreenMixin {
+  @Shadow protected EditBox input;
 
-    @Shadow protected EditBox input;
+  @Unique private static final String ITEM_MARKER = "[i]";
 
-    @Unique
-    private static final String MARKER = "[i]";
+  @Unique private static final String HOTBAR_MARKER = "[h]";
 
-    @Unique
-    private static final String REPLACEMENT = "    "; // 4 whitespaces
+  @Unique private static final String ITEM_REPLACEMENT = "    ";
 
-    @Unique
-    private static final int ICON_SIZE = 16;
+  @Unique private static final String HOTBAR_REPLACEMENT = "                                        ";
 
-    @Inject(method = "init", at = @At("TAIL"))
-    private void showoff$addFormatter(CallbackInfo ci) {
-        if (input == null) return;
+  @Unique private static final int ICON_SIZE = 16;
 
-        input.addFormatter((text, offset) -> {
-            if (text == null || text.isEmpty()) {
-                return null;
-            }
+  @Unique private static final int HOTBAR_SPACING = 18;
 
-            // only replaces the first occurrence
-            int first = text.indexOf(MARKER);
+  @Inject(method = "init", at = @At("TAIL"))
+  private void showoff$addFormatter(CallbackInfo ci) {
+    if (input == null)
+      return;
 
-            String rendered;
-            if (first >= 0) {
-                rendered =
-                        text.substring(0, first)
-                        + REPLACEMENT
-                        + text.substring(first + MARKER.length());
-            } else {
-                rendered = text;
-            }
+    input.addFormatter((text, offset) -> {
+      if (text == null || text.isEmpty())
+        return null;
 
-            return Minecraft.getInstance()
-                    .font
-                    .split(FormattedText.of(rendered), Integer.MAX_VALUE)
-                    .get(0);
-        });
-    }
+      String rendered = text;
 
-    @Inject(
-            method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V",
-            at = @At("TAIL")
-    )
-    private void showoff$renderHeldItemPreview(
-            GuiGraphicsExtractor graphics,
-            int mouseX,
-            int mouseY,
-            float partialTick,
-            CallbackInfo ci
-    ) {
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft == null || minecraft.player == null || input == null) return;
+      int itemPos = text.indexOf(ITEM_MARKER);
+      int hotbarPos = text.indexOf(HOTBAR_MARKER);
 
-        String text = input.getValue();
-        if (text == null) return;
+      if (itemPos != -1 && (hotbarPos == -1 || itemPos < hotbarPos)) {
+        rendered = text.substring(0, itemPos) + ITEM_REPLACEMENT + text.substring(itemPos + ITEM_MARKER.length());
 
-        ItemStack held = minecraft.player.getMainHandItem();
-        if (held.isEmpty()) return;
+      } else if (hotbarPos != -1) {
+        rendered = text.substring(0, hotbarPos) + HOTBAR_REPLACEMENT + text.substring(hotbarPos + HOTBAR_MARKER.length());
+      }
 
-        Font font = minecraft.font;
+      return Minecraft.getInstance().font.split(FormattedText.of(rendered), Integer.MAX_VALUE).get(0);
+    });
+  }
 
-        int baseX = input.getX();
-        int baseY = input.getY() - 7;
+  @Inject(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V", at = @At("TAIL"))
+  private void showoff$renderPreview(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
+    Minecraft minecraft = Minecraft.getInstance();
 
-        int idx = text.indexOf(MARKER);
-        if (idx < 0) return;
+    if (minecraft == null || minecraft.player == null || input == null)
+      return;
 
-        String before = text.substring(0, idx);
+    String text = input.getValue();
 
-        int first = before.indexOf(MARKER);
-        String renderedBefore;
+    if (text == null)
+      return;
 
-        if (first >= 0) {
-            renderedBefore =
-                    before.substring(0, first)
-                    + REPLACEMENT
-                    + before.substring(first + MARKER.length());
-        } else {
-            renderedBefore = before;
+    Font font = minecraft.font;
+
+    int baseX = input.getX();
+    int baseY = input.getY() - 7;
+
+    int itemPos = text.indexOf(ITEM_MARKER);
+    int hotbarPos = text.indexOf(HOTBAR_MARKER);
+
+    // Hotbar preview
+
+    if (hotbarPos != -1 && (itemPos == -1 || hotbarPos < itemPos)) {
+      String before = text.substring(0, hotbarPos);
+
+      int iconX = baseX + font.width(before);
+      int iconY = baseY;
+
+      for (int slot = 0; slot < 9; slot++) {
+        ItemStack stack = minecraft.player.getInventory().getItem(slot);
+
+        if (stack.isEmpty()) {
+          stack = new ItemStack(Items.STAINED_GLASS_PANE.gray());
+          stack.set(DataComponents.CUSTOM_NAME, Component.literal("Empty Slot").withStyle(ChatFormatting.GRAY));
         }
 
-        int iconX = baseX + font.width(renderedBefore);
-        int iconY = baseY;
+        int x = iconX + slot * HOTBAR_SPACING;
 
-        graphics.item(held, iconX, iconY);
-        graphics.itemDecorations(font, held, iconX, iconY);
+        graphics.item(stack, x, iconY);
+        graphics.itemDecorations(font, stack, x, iconY);
 
-        if (mouseX >= iconX && mouseX < iconX + ICON_SIZE
-                && mouseY >= iconY && mouseY < iconY + ICON_SIZE) {
-            graphics.setTooltipForNextFrame(font, held, mouseX, mouseY);
+        if (mouseX >= x && mouseX < x + ICON_SIZE && mouseY >= iconY && mouseY < iconY + ICON_SIZE) {
+          graphics.setTooltipForNextFrame(font, stack, mouseX, mouseY);
         }
+      }
+
+      return;
     }
+
+    // Single item preview
+
+    if (itemPos == -1)
+      return;
+
+    ItemStack held = minecraft.player.getMainHandItem();
+
+    if (held.isEmpty())
+      return;
+
+    String before = text.substring(0, itemPos);
+
+    int iconX = baseX + font.width(before);
+
+    int iconY = baseY;
+
+    graphics.item(held, iconX, iconY);
+
+    graphics.itemDecorations(font, held, iconX, iconY);
+
+    if (mouseX >= iconX && mouseX < iconX + ICON_SIZE && mouseY >= iconY && mouseY < iconY + ICON_SIZE) {
+      graphics.setTooltipForNextFrame(font, held, mouseX, mouseY);
+    }
+  }
 }

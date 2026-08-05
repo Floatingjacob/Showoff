@@ -1,5 +1,9 @@
 package floatingjacob.showoff.client.mixin;
 
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -17,189 +21,191 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
-
 @Mixin(ChatComponent.class)
 public abstract class ChatComponentMixin {
+  @Shadow @Final private List<GuiMessage.Line> trimmedMessages;
 
-    @Shadow @Final private List<GuiMessage.Line> trimmedMessages;
-    @Shadow private int chatScrollbarPos;
-    @Shadow public abstract int getLinesPerPage();
-    @Shadow @Final private Minecraft minecraft;
-    @Shadow protected abstract double getScale();
-    @Shadow protected abstract int getWidth();
+  @Shadow private int chatScrollbarPos;
 
-    @Inject(
-            method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/gui/Font;IIILnet/minecraft/client/gui/components/ChatComponent$DisplayMode;Z)V",
-            at = @At("TAIL")
-    )
-    private void renderIcons(
-            GuiGraphicsExtractor graphics,
-            Font font,
-            int ticks,
-            int mouseX,
-            int mouseY,
-            ChatComponent.DisplayMode displayMode,
-            boolean changeCursor,
-            CallbackInfo ci
-    ) {
-        int totalLines = this.trimmedMessages.size();
-        if (totalLines == 0) return;
+  @Shadow public abstract int getLinesPerPage();
 
-        int perPage = this.getLinesPerPage();
-        float scale = (float) this.getScale();
-        int screenHeight = graphics.guiHeight();
+  @Shadow @Final private Minecraft minecraft;
 
-        int chatBottom = Mth.floor((float) (screenHeight - 40) / scale);
-        int messageHeight = 9;
-        double chatLineSpacing = (Double) this.minecraft.options.chatLineSpacing().get();
-        int entryHeight = (int) ((double) messageHeight * (chatLineSpacing + 1.0D));
-        int maxWidth = Mth.ceil((float) this.getWidth() / scale);
+  @Shadow protected abstract double getScale();
 
-        graphics.pose().pushMatrix();
-        graphics.pose().scale(scale, scale);
-        graphics.pose().translate(4.0F, 0.0F);
+  @Shadow protected abstract int getWidth();
 
-        Set<GuiMessage> renderedMessages = new HashSet<>();
-        List<IconRenderInfo> iconsToRender = new ArrayList<>();
-        IconRenderInfo hoveredIcon = null;
+  @Inject(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/gui/Font;IIILnet/minecraft/client/gui/components/ChatComponent$DisplayMode;Z)V",
+      at = @At("TAIL"))
+  private void
+  renderIcons(GuiGraphicsExtractor graphics, Font font, int ticks, int mouseX, int mouseY, ChatComponent.DisplayMode displayMode, boolean changeCursor, CallbackInfo ci) {
+    int totalLines = trimmedMessages.size();
+    if (totalLines == 0)
+      return;
 
-        int startIndex = Math.min(totalLines - this.chatScrollbarPos, perPage) - 1;
+    int perPage = getLinesPerPage();
+    float scale = (float) getScale();
 
-        for (int i = startIndex; i >= 0; --i) {
-            int lineIndex = i + this.chatScrollbarPos;
-            if (lineIndex < 0 || lineIndex >= this.trimmedMessages.size()) continue;
+    int chatBottom = Mth.floor((float) (graphics.guiHeight() - 40) / scale);
 
-            GuiMessage.Line trimmedLine = this.trimmedMessages.get(lineIndex);
-            GuiMessage parentMessage = trimmedLine.parent();
-            if (parentMessage == null) continue;
+    int messageHeight = 9;
 
-            if (renderedMessages.contains(parentMessage)) continue;
+    int entryHeight = (int) (messageHeight * (minecraft.options.chatLineSpacing().get() + 1.0D));
 
-            ItemStack hoverItem = findHoverItem(parentMessage.content());
-            if (hoverItem == null || hoverItem.isEmpty()) continue;
+    int maxWidth = Mth.ceil((float) getWidth() / scale);
 
-            int segmentStart = lineIndex;
-            while (segmentStart > 0 && this.trimmedMessages.get(segmentStart - 1).parent() == parentMessage) {
-                segmentStart--;
-            }
+    graphics.pose().pushMatrix();
+    graphics.pose().scale(scale, scale);
+    graphics.pose().translate(4.0F, 0.0F);
 
-            int segmentEnd = lineIndex;
-            while (segmentEnd + 1 < this.trimmedMessages.size() && this.trimmedMessages.get(segmentEnd + 1).parent() == parentMessage) {
-                segmentEnd++;
-            }
+    Set<GuiMessage> renderedMessages = new HashSet<>();
 
-            int wrappedIndex = segmentEnd - lineIndex;
+    List<IconRenderInfo> icons = new ArrayList<>();
 
-            List<FormattedCharSequence> wrappedLines = parentMessage.splitLines(font, maxWidth);
-            if (wrappedIndex < 0 || wrappedIndex >= wrappedLines.size()) continue;
+    IconRenderInfo hovered = null;
+    int hoveredSlot = -1;
 
-            int markerX = findHiddenMarkerX(font, parentMessage.content());
-            if (markerX < 0) continue;
+    int start = Math.min(totalLines - chatScrollbarPos, perPage) - 1;
 
-            int lineStartX = 0;
-            for (int line = 0; line < wrappedIndex; line++) {
-                lineStartX += font.width(wrappedLines.get(line));
-            }
+    for (int i = start; i >= 0; i--) {
+      int lineIndex = i + chatScrollbarPos;
 
-            int lineWidth = font.width(wrappedLines.get(wrappedIndex));
+      if (lineIndex < 0 || lineIndex >= trimmedMessages.size())
+        continue;
 
-            if (markerX < lineStartX || markerX > lineStartX + lineWidth) {
-                continue;
-            }
+      GuiMessage.Line line = trimmedMessages.get(lineIndex);
 
-            int entryBottom = chatBottom - i * entryHeight;
-            int y = entryBottom - messageHeight;
+      GuiMessage parent = line.parent();
 
-            int iconSize = 16;
-            int iconX = markerX - lineStartX;
-            int iconY = y - 5;
+      if (parent == null || renderedMessages.contains(parent))
+        continue;
 
-            if (displayMode == ChatComponent.DisplayMode.BACKGROUND && ticks - parentMessage.addedTime() >= 180)
-                continue;
-            
-            int screenIconX = Mth.floor((iconX + 4.0f) * scale);
-            int screenIconY = Mth.floor(iconY * scale);
-            int screenIconSize = Mth.ceil(iconSize * scale);
+      List<ItemStack> items = findHoverItems(parent.content());
 
-            boolean isHovered = mouseX >= screenIconX
-                    && mouseX < screenIconX + screenIconSize
-                    && mouseY >= screenIconY
-                    && mouseY < screenIconY + screenIconSize;
+      if (items.isEmpty())
+        continue;
 
-            IconRenderInfo info = new IconRenderInfo(hoverItem, iconX, iconY, displayMode);
-            iconsToRender.add(info);
+      int wrappedIndex = 0;
 
-            if (isHovered) {
-                hoveredIcon = info;
-            }
+      List<FormattedCharSequence> wrapped = parent.splitLines(font, maxWidth);
 
-            renderedMessages.add(parentMessage);
-        }
+      int markerX = findHiddenMarkerX(font, parent.content());
 
-        // Pass 1: Render all background (non-hovered) elements
-        for (IconRenderInfo info : iconsToRender) {
-            if (info == hoveredIcon) continue;
-            drawIcon(graphics, font, info);
-        }
+      if (markerX < 0)
+        continue;
 
-        // Pass 2: Render the single hovered icon last so it stacks perfectly on top
-        if (hoveredIcon != null) {
-            drawIcon(graphics, font, hoveredIcon);
-            graphics.setTooltipForNextFrame(font, hoveredIcon.stack(), mouseX, mouseY);
-        }
+      int entryBottom = chatBottom - i * entryHeight;
 
-        graphics.pose().popMatrix();
+      int x = markerX;
+
+      int y = entryBottom - messageHeight - 5;
+
+      if (displayMode == ChatComponent.DisplayMode.BACKGROUND && ticks - parent.addedTime() >= 180)
+        continue;
+
+      IconRenderInfo info = new IconRenderInfo(items, x, y, displayMode);
+
+      icons.add(info);
+
+      int screenX = Mth.floor(x * scale);
+
+      int screenY = Mth.floor(y * scale);
+
+      int slot = getHoveredSlot(items, mouseX, mouseY, screenX, screenY, scale);
+
+      if (slot != -1) {
+        hovered = info;
+        hoveredSlot = slot;
+      }
+
+      renderedMessages.add(parent);
     }
 
-    private void drawIcon(GuiGraphicsExtractor graphics, Font font, IconRenderInfo info) {
-        graphics.item(info.stack(), info.x(), info.y());
-        graphics.itemDecorations(font, info.stack(), info.x(), info.y());
+    for (IconRenderInfo info : icons) {
+      if (info != hovered)
+        drawIcon(graphics, font, info);
     }
 
-private int findHiddenMarkerX(Font font, Component component) {
-    int x = 0;
+    if (hovered != null) {
+      drawIcon(graphics, font, hovered);
 
-    for (Component part : component.toFlatList()) {
-        // If this exact text run holds our item hover event, we found our layout boundary!
-        if (part.getStyle().getHoverEvent() instanceof HoverEvent.ShowItem) {
-            // If it's the item name itself, we want the icon to render right after it.
-            // If it's a spacer, it will render inside the gap.
-            if (!part.getString().equals(" ")) {
-                x += font.width(part.getVisualOrderText());
-            }
-            return x;
-        }
-        x += font.width(part.getVisualOrderText());
+      if (hoveredSlot >= 0 && hoveredSlot < hovered.items().size()) {
+        graphics.setTooltipForNextFrame(font, hovered.items().get(hoveredSlot), mouseX, mouseY);
+      }
+    }
+
+    graphics.pose().popMatrix();
+  }
+
+  private int getHoveredSlot(List<ItemStack> items, int mouseX, int mouseY, int x, int y, float scale) {
+    int size = items.size() == 1 ? 16 : items.size() * 20;
+
+    if (mouseY < y || mouseY > y + 18 * scale)
+      return -1;
+
+    for (int i = 0; i < items.size(); i++) {
+      int slotX = x + (int) (i * 20 * scale);
+
+      if (mouseX >= slotX && mouseX < slotX + 18 * scale) {
+        return i;
+      }
     }
 
     return -1;
-}
+  }
 
-private ItemStack findHoverItem(Component component) {
-    // Check the root component first
-    if (component.getStyle().getHoverEvent() instanceof HoverEvent.ShowItem showItem) {
-        return showItem.item().create();
+  private void drawIcon(GuiGraphicsExtractor graphics, Font font, IconRenderInfo info) {
+    List<ItemStack> items = info.items();
+
+    if (items.size() == 1) {
+      ItemStack stack = items.get(0);
+
+      graphics.item(stack, info.x(), info.y());
+
+      graphics.itemDecorations(font, stack, info.x(), info.y());
+
+      return;
     }
 
-    // Deep scanning using flat list to prevent nested child hierarchy skip issues
+    for (int i = 0; i < items.size(); i++) {
+      int x = info.x() + i * 20;
+
+      ItemStack stack = items.get(i);
+
+      graphics.item(stack, x, info.y());
+
+      graphics.itemDecorations(font, stack, x, info.y());
+    }
+  }
+
+  private int findHiddenMarkerX(Font font, Component component) {
+    int x = 0;
+
     for (Component part : component.toFlatList()) {
-        if (part.getStyle().getHoverEvent() instanceof HoverEvent.ShowItem showItem) {
-            return showItem.item().create();
-        }
+      if (part.getStyle().getHoverEvent() instanceof HoverEvent.ShowItem) {
+        return x;
+      }
+
+      x += font.width(part.getVisualOrderText());
     }
 
-    return null;
-}
+    return -1;
+  }
 
-    // Lightweight record to hold lazy layout coordinates for the drawing execution passes
-    private record IconRenderInfo(
-            ItemStack stack,
-            int x,
-            int y,
-            ChatComponent.DisplayMode displayMode
-    ) {}
+  private List<ItemStack> findHoverItems(Component component) {
+    List<ItemStack> items = new ArrayList<>();
+
+    if (component.getStyle().getHoverEvent() instanceof HoverEvent.ShowItem showItem) {
+      items.add(showItem.item().create());
+    }
+
+    for (Component part : component.toFlatList()) {
+      if (part.getStyle().getHoverEvent() instanceof HoverEvent.ShowItem showItem) {
+        items.add(showItem.item().create());
+      }
+    }
+    return items;
+  }
+
+  private record IconRenderInfo(List<ItemStack> items, int x, int y, ChatComponent.DisplayMode displayMode) {}
 }
