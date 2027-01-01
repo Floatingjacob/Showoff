@@ -3,6 +3,7 @@ package floatingjacob.showoff.client.mixin;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -10,7 +11,9 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.client.multiplayer.chat.GuiMessage;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FormattedText;
 import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.chat.Style;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
@@ -35,13 +38,16 @@ public abstract class ChatComponentMixin {
 
   @Shadow protected abstract int getWidth();
 
-  @Inject(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/gui/Font;IIILnet/minecraft/client/gui/components/ChatComponent$DisplayMode;Z)V",
+  @Inject(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/gui/Font;ILnet/minecraft/client/gui/components/ChatComponent$DisplayMode;Z)V",
       at = @At("TAIL"))
   private void
-  renderIcons(GuiGraphicsExtractor graphics, Font font, int ticks, int mouseX, int mouseY, ChatComponent.DisplayMode displayMode, boolean changeCursor, CallbackInfo ci) {
+  renderIcons(GuiGraphicsExtractor graphics, Font font, int ticks, ChatComponent.DisplayMode displayMode, boolean changeCursor, CallbackInfo ci) {
     int totalLines = trimmedMessages.size();
     if (totalLines == 0)
       return;
+
+    int mouseX = graphics.mouseX();
+    int mouseY = graphics.mouseY();
 
     int perPage = getLinesPerPage();
     float scale = (float) getScale();
@@ -179,31 +185,35 @@ public abstract class ChatComponentMixin {
   }
 
   private int findHiddenMarkerX(Font font, Component component) {
-    int x = 0;
+    int[] x = {0};
+    int[] markerX = {-1};
 
-    for (Component part : component.toFlatList()) {
-      if (part.getStyle().getHoverEvent() instanceof HoverEvent.ShowItem) {
-        return x;
+    component.visitWithoutResult((style, text) -> {
+      if (text.isEmpty())
+        return Optional.empty();
+
+      if (style.getHoverEvent() instanceof HoverEvent.ShowItem) {
+        markerX[0] = x[0];
+        return FormattedText.STOP_ITERATION;
       }
 
-      x += font.width(part.getVisualOrderText());
-    }
+      x[0] += font.width(Component.literal(text).withStyle(style).getVisualOrderText());
+      return Optional.empty();
+    }, Style.EMPTY);
 
-    return -1;
+    return markerX[0];
   }
 
   private List<ItemStack> findHoverItems(Component component) {
     List<ItemStack> items = new ArrayList<>();
 
-    if (component.getStyle().getHoverEvent() instanceof HoverEvent.ShowItem showItem) {
-      items.add(showItem.item().create());
-    }
-
-    for (Component part : component.toFlatList()) {
-      if (part.getStyle().getHoverEvent() instanceof HoverEvent.ShowItem showItem) {
+    component.visitWithoutResult((style, text) -> {
+      if (!text.isEmpty() && style.getHoverEvent() instanceof HoverEvent.ShowItem showItem) {
         items.add(showItem.item().create());
       }
-    }
+      return Optional.empty();
+    }, Style.EMPTY);
+
     return items;
   }
 
