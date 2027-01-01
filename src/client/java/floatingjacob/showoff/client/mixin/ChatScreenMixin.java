@@ -59,12 +59,15 @@ public abstract class ChatScreenMixin {
     });
   }
 
-  @Inject(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V", at = @At("TAIL"))
-  private void showoff$renderPreview(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
+  @Inject(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V", at = @At("TAIL"))
+  private void showoff$renderPreview(GuiGraphicsExtractor graphics, CallbackInfo ci) {
     Minecraft minecraft = Minecraft.getInstance();
 
     if (minecraft == null || minecraft.player == null || input == null)
       return;
+
+    int mouseX = graphics.mouseX();
+    int mouseY = graphics.mouseY();
 
     String text = input.getValue();
 
